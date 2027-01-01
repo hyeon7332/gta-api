@@ -1,6 +1,8 @@
 package com.gta.service;
 
-import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -8,6 +10,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.gta.dto.HangarOrderUpdateRequest;
@@ -20,7 +24,9 @@ import com.gta.exception.BusinessException;
 import com.gta.mapper.OwnedTransportMapper;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OwnedTransportServiceImpl implements OwnedTransportService {
@@ -141,39 +147,10 @@ public class OwnedTransportServiceImpl implements OwnedTransportService {
 	    // 보관 타입별 차고/슬롯 검증
 	    validateStorageForUpdate(request);
 	    
-	    ownedTransportMapper.updateStorageType(request);
-	    
-	    // 이미지 변경/삭제 시 기존 파일 삭제
+	    int updatedTransport = ownedTransportMapper.updateStorageType(request);
 	    String newImageUrl = request.getImageUrl();
-	    
-	    if (newImageUrl != null && oldImageUrl != null && !oldImageUrl.isEmpty()) {
-	    	boolean isRemoved = newImageUrl.isEmpty();
-	        boolean isChanged = !newImageUrl.equals(oldImageUrl);
-
-	        if (isRemoved || isChanged) {
-	            try {
-	                String fileName = oldImageUrl.substring(oldImageUrl.lastIndexOf("/") + 1);
-	                
-	                File originalFile = new File(uploadPath, fileName);
-	                
-	                String thumbName = fileName.substring(0, fileName.lastIndexOf('.'))
-	                        + "_thumb"
-	                        + fileName.substring(fileName.lastIndexOf('.'));
-	                
-	                File thumbFile = new File(uploadPath, thumbName);
-	                
-	                if (originalFile.exists()) {
-	                    originalFile.delete();
-	                }
-
-	                if (thumbFile.exists()) {
-	                    thumbFile.delete();
-	                }
-
-	            } catch (Exception e) {
-	                e.printStackTrace();
-	            }
-	        }
+	    if (updatedTransport > 0 && newImageUrl != null && !newImageUrl.equals(oldImageUrl)) {
+	        deleteImageAfterCommit(oldImageUrl);
 	    }
 
 	    if (!"GARAGE".equals(storageType)) {
@@ -231,35 +208,41 @@ public class OwnedTransportServiceImpl implements OwnedTransportService {
 	@Transactional
 	public void delete(Long userId, Long ownedId) {
 		String imageUrl = ownedTransportMapper.selectImageUrl(ownedId, userId);
-		
-		if (imageUrl != null && !imageUrl.isEmpty()) {
-		    try {
-		    	String fileName = imageUrl.substring(imageUrl.lastIndexOf("/") + 1);
-
-		    	File originalFile = new File(uploadPath, fileName);
-
-		    	String thumbName = fileName.substring(0, fileName.lastIndexOf('.'))
-		    	        + "_thumb"
-		    	        + fileName.substring(fileName.lastIndexOf('.'));
-
-		    	File thumbFile = new File(uploadPath, thumbName);
-
-		    	if (originalFile.exists()) {
-		    	    originalFile.delete();
-		    	}
-
-		    	if (thumbFile.exists()) {
-		    	    thumbFile.delete();
-		    	}
-		    } catch (Exception e) {
-		        e.printStackTrace();
-		    }
-		}
-		
 		int deleted = ownedTransportMapper.deleteById(ownedId, userId);
-		
+
 		if (deleted == 0) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "삭제 대상이 없습니다.");
+		}
+
+		deleteImageAfterCommit(imageUrl);
+	}
+
+	private void deleteImageAfterCommit(String imageUrl) {
+		if (imageUrl == null || imageUrl.isEmpty()) {
+			return;
+		}
+
+		String fileName = imageUrl.substring(imageUrl.lastIndexOf('/') + 1);
+		int extensionIndex = fileName.lastIndexOf('.');
+		if (extensionIndex <= 0 || fileName.contains("\\")) {
+			return;
+		}
+
+		String thumbName = fileName.substring(0, extensionIndex) + "_thumb" + fileName.substring(extensionIndex);
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			@Override
+			public void afterCommit() {
+				deleteImageFile(fileName);
+				deleteImageFile(thumbName);
+			}
+		});
+	}
+
+	private void deleteImageFile(String fileName) {
+		try {
+			Files.deleteIfExists(Path.of(uploadPath, fileName));
+		} catch (IOException | IllegalArgumentException | SecurityException e) {
+			log.warn("보유 이동수단 이미지 파일 삭제 실패: {}", fileName, e);
 		}
 	}
 
