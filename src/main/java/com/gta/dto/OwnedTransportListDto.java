@@ -65,30 +65,6 @@ public class OwnedTransportListDto {
     // 최고속도
     private Double topSpeed;
     
-    // 랩타임 전체 순위
-    private Integer lapRank;
-
-    // 최고속도 전체 순위
-    private Integer speedRank;
-
-    // 랩타임 카테고리 순위
-    private Integer lapCategoryRank;
-
-    // 최고속도 카테고리 순위
-    private Integer speedCategoryRank;
-    
-    // 랩타임 전체 이동수단 수
-    private Integer lapTotalCount;
-
-    // 랩타임 카테고리 이동수단 수
-    private Integer lapCategoryTotalCount;
-
-    // 최고속도 전체 이동수단 수
-    private Integer speedTotalCount;
-
-    // 최고속도 카테고리 이동수단 수
-    private Integer speedCategoryTotalCount;
-    
     // 획득 경로
     private String source;
 
